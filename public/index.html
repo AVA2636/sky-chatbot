@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>光遇之境 - 多人3D聊天机器人</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; font-family: 'Segoe UI', 'Poppins', sans-serif; }
+        .ui-panel {
+            position: absolute;
+            background: rgba(30, 30, 40, 0.7);
+            backdrop-filter: blur(12px);
+            border-radius: 24px;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+            color: white;
+            padding: 12px 20px;
+            z-index: 10;
+            pointer-events: auto;
+        }
+        button {
+            background: rgba(255,215,150,0.9);
+            border: none;
+            border-radius: 40px;
+            padding: 8px 18px;
+            margin: 0 6px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+            color: #3a2a1f;
+        }
+        button:hover { background: #ffd966; transform: scale(1.02); }
+        input, select {
+            background: rgba(255,255,240,0.9);
+            border: none;
+            border-radius: 40px;
+            padding: 8px 14px;
+            margin: 0 5px;
+            font-size: 14px;
+            outline: none;
+        }
+        #chat-area {
+            bottom: 20px;
+            left: 20px;
+            width: 340px;
+            height: 450px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        #messages-list {
+            flex: 1;
+            overflow-y: auto;
+            margin-bottom: 12px;
+            padding-right: 8px;
+            font-size: 13px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .msg-bubble {
+            background: rgba(0,0,0,0.6);
+            border-radius: 18px;
+            padding: 8px 12px;
+            max-width: 90%;
+            word-break: break-word;
+        }
+        .msg-self { align-self: flex-end; background: rgba(210,180,140,0.85); color: #2e241a; }
+        .msg-other { align-self: flex-start; background: rgba(70,70,100,0.8); }
+        .msg-system { align-self: center; font-style: italic; font-size: 11px; background: none; color: #ffd966; }
+        .input-row { display: flex; gap: 8px; }
+        #text-input { flex: 1; background: rgba(30,30,40,0.9); color: white; border: 1px solid #ffd966; }
+        #top-bar { top: 20px; right: 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+        #music-control { top: 20px; left: 20px; display: flex; gap: 8px; }
+        #emote-panel { bottom: 100px; right: 20px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 28px; }
+        .emote-btn, .special-action { font-size: 20px; padding: 6px 12px; background: rgba(255,245,210,0.85); }
+        #online-count { background: rgba(0,0,0,0.6); border-radius: 20px; padding: 5px 12px; font-size: 12px; }
+        @keyframes floatAnim { from { transform: translateY(0px); } to { transform: translateY(-6px); } }
+        @media (max-width: 700px) {
+            .ui-panel { padding: 8px 12px; }
+            #emote-panel { bottom: 120px; right: 10px; }
+            #chat-area { width: 280px; height: 380px; }
+            button, input { font-size: 12px; padding: 6px 10px; }
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    
+    <div id="music-control" class="ui-panel">
+        <span>🎵 天空之音</span>
+        <button id="play-music">▶ 播放</button>
+        <button id="pause-music">⏸ 暂停</button>
+        <select id="music-select">
+            <option value="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3">轻灵序曲</option>
+            <option value="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3">云野之风</option>
+        </select>
+    </div>
+    
+    <div id="top-bar" class="ui-panel">
+        <span>✨ <span id="my-nickname">光之子</span> ✨</span>
+        <input type="text" id="nickname-input" placeholder="改个名字" maxlength="12">
+        <button id="set-nickname">改名</button>
+        <button id="outfit-cape">🦋 斗篷</button>
+        <button id="outfit-crown">👑 王冠</button>
+        <button id="outfit-default">🌟 初始</button>
+        <span id="online-count">👥 在线: 1</span>
+    </div>
+    
+    <div id="chat-area" class="ui-panel">
+        <div id="messages-list"></div>
+        <div class="input-row">
+            <input type="text" id="text-input" placeholder="输入消息...">
+            <button id="send-text">💬 发送</button>
+            <button id="voice-btn">🎤 语音</button>
+        </div>
+    </div>
+    
+    <div id="emote-panel" class="ui-panel">
+        <button class="emote-btn" data-emote="😊">😊 微笑</button>
+        <button class="emote-btn" data-emote="😂">😂 大笑</button>
+        <button class="emote-btn" data-emote="❤️">❤️ 爱心</button>
+        <button class="special-action" data-action="dance">💃 舞蹈</button>
+        <button class="special-action" data-action="bow">🙇 鞠躬</button>
+        <button class="special-action" data-action="wave">👋 挥手</button>
+    </div>
+    
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.128.0/examples/jsm/"
+            }
+        }
+    </script>
+    
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+        
+        // ========== WebSocket 连接 ==========
+        const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${wsProtocol}//${window.location.host}`;
+        let socket = null;
+        let myId = null;
+        let myNickname = '光之子';
+        
+        let chatHistory = [];
+        
+        function addMessage(text, sender, isSystem = false, senderNickname = '') {
+            chatHistory.push({ text, sender, timestamp: Date.now(), isSystem, senderNickname });
+            if (chatHistory.length > 200) chatHistory.shift();
+            renderMessages();
+            saveHistory();
+        }
+        
+        function saveHistory() {
+            localStorage.setItem('sky_chat_history', JSON.stringify(chatHistory.slice(-100)));
+        }
+        
+        function loadHistory() {
+            const stored = localStorage.getItem('sky_chat_history');
+            if (stored) chatHistory = JSON.parse(stored);
+            renderMessages();
+        }
+        
+        function renderMessages() {
+            const container = document.getElementById('messages-list');
+            if (!container) return;
+            container.innerHTML = '';
+            chatHistory.slice(-60).forEach(msg => {
+                const div = document.createElement('div');
+                if (msg.isSystem) {
+                    div.className = 'msg-bubble msg-system';
+                    div.innerHTML = `✨ ${msg.text} ✨`;
+                } else if (msg.sender === 'me') {
+                    div.className = 'msg-bubble msg-self';
+                    div.innerHTML = `<strong>我:</strong> ${msg.text}`;
+                } else {
+                    div.className = 'msg-bubble msg-other';
+                    const name = msg.senderNickname || '旅人';
+                    div.innerHTML = `<strong>${name}:</strong> ${msg.text}`;
+                }
+                container.appendChild(div);
+            });
+            container.scrollTop = container.scrollHeight;
+        }
+        
+        function connectWebSocket() {
+            socket = new WebSocket(wsUrl);
+            socket.onopen = () => { addMessage('已连接到天空王国', null, true); };
+            socket.onmessage = (event) => {
+                const msg = JSON.parse(event.data);
+                switch (msg.type) {
+                    case 'init':
+                        myId = msg.data.id;
+                        document.getElementById('my-nickname').innerText = myNickname;
+                        break;
+                    case 'system':
+                        addMessage(msg.data.message, null, true);
+                        if (msg.data.onlineCount) document.getElementById('online-count').innerHTML = `👥 在线: ${msg.data.onlineCount}`;
+                        break;
+                    case 'onlineCount':
+                        document.getElementById('online-count').innerHTML = `👥 在线: ${msg.data.count}`;
+                        break;
+                    case 'chat':
+                        addMessage(msg.data.text, 'other', false, msg.data.nickname);
+                        showLocalBubble(`${msg.data.nickname}: ${msg.data.text.substring(0, 30)}`);
+                        if (msg.data.emote === '😊') setExpression('smile');
+                        else if (msg.data.emote === '😂') setExpression('laugh');
+                        setTimeout(() => setExpression('neutral'), 1500);
+                        break;
+                    case 'action':
+                        addMessage(`${msg.data.nickname} 做了${msg.data.action === 'dance' ? '舞蹈' : msg.data.action === 'bow' ? '鞠躬' : '挥手'}动作`, null, true);
+                        performLocalAction(msg.data.action);
+                        break;
+                }
+            };
+            socket.onclose = () => { addMessage('连接断开，重连中...', null, true); setTimeout(connectWebSocket, 3000); };
+        }
+        
+        function sendChat(text, emote = null) {
+            if (!socket || socket.readyState !== WebSocket.OPEN) { addMessage('未连接到服务器', null, true); return false; }
+            socket.send(JSON.stringify({ type: 'chat', data: { text, emote } }));
+            addMessage(text, 'me', false);
+            return true;
+        }
+        
+        function sendAction(action) {
+            if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'action', data: { action } }));
+        }
+        
+        function setNickname(nickname) {
+            if (!nickname.trim()) return;
+            myNickname = nickname.trim().slice(0, 12);
+            document.getElementById('my-nickname').innerText = myNickname;
+            if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'setNickname', data: { nickname: myNickname } }));
+        }
+        
+        // ========== Three.js 3D场景 ==========
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x071a3b);
+        scene.fog = new THREE.FogExp2(0x071a3b, 0.008);
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(5, 3, 8);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+        const labelRenderer = new CSS2DRenderer();
+        labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        labelRenderer.domElement.style.position = 'absolute';
+        labelRenderer.domElement.style.top = '0px';
+        labelRenderer.domElement.style.left = '0px';
+        labelRenderer.domElement.style.pointerEvents = 'none';
+        document.body.appendChild(labelRenderer.domElement);
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.target.set(0, 1.5, 0);
+        
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: 0x6a9c78, roughness: 0.8 }));
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = -0.5;
+        ground.receiveShadow = true;
+        scene.add(ground);
+        
+        scene.add(new THREE.AmbientLight(0x404060));
+        const mainLight = new THREE.DirectionalLight(0xfff5e0, 1.2);
+        mainLight.position.set(5, 8, 3);
+        mainLight.castShadow = true;
+        scene.add(mainLight);
+        
+        const character = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.45, 1.0, 16), new THREE.MeshStandardMaterial({ color: 0xe6d5b8 }));
+        body.castShadow = true;
+        character.add(body);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.48, 32, 32), new THREE.MeshStandardMaterial({ color: 0xfce5cd }));
+        head.position.y = 0.8;
+        character.add(head);
+        const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 24, 24), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+        const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 24, 24), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+        leftEye.position.set(-0.18, 0.95, 0.48);
+        rightEye.position.set(0.18, 0.95, 0.48);
+        character.add(leftEye);
+        character.add(rightEye);
+        const leftPupil = new THREE.Mesh(new THREE.SphereGeometry(0.07, 24, 24), new THREE.MeshStandardMaterial({ color: 0x1a2c3e }));
+        const rightPupil = new THREE.Mesh(new THREE.SphereGeometry(0.07, 24, 24), new THREE.MeshStandardMaterial({ color: 0x1a2c3e }));
+        leftPupil.position.set(-0.18, 0.94, 0.55);
+        rightPupil.position.set(0.18, 0.94, 0.55);
+        character.add(leftPupil);
+        character.add(rightPupil);
+        const cape = new THREE.Mesh(new THREE.ConeGeometry(0.7, 0.9, 8), new THREE.MeshStandardMaterial({ color: 0xd9a066 }));
+        cape.position.set(0, 0.55, -0.45);
+        cape.rotation.x = 0.3;
+        character.add(cape);
+        character.position.y = 0;
+        scene.add(character);
+        
+        const bubbleDiv = document.createElement('div');
+        bubbleDiv.style.cssText = 'background:rgba(0,0,0,0.7);color:white;padding:6px 12px;border-radius:30px;font-size:14px;max-width:200px;backdrop-filter:blur(8px);';
+        const labelObj = new CSS2DObject(bubbleDiv);
+        labelObj.position.set(0, 1.4, 0);
+        character.add(labelObj);
+        
+        function showLocalBubble(text, duration = 2000) {
+            bubbleDiv.innerText = text;
+            if (window.bubbleTimeout) clearTimeout(window.bubbleTimeout);
+            window.bubbleTimeout = setTimeout(() => { if (bubbleDiv.innerText === text) bubbleDiv.innerText = ''; }, duration);
+        }
+        
+        function setExpression(type) {
+            const scalePupil = (v) => { leftPupil.scale.set(v, v, 1); rightPupil.scale.set(v, v, 1); };
+            if (type === 'smile') scalePupil(0.8);
+            else if (type === 'laugh') scalePupil(0.6);
+            else scalePupil(1);
+        }
+        
+        function performLocalAction(action) {
+            if (action === 'dance') {
+                let start = performance.now();
+                function danceFrame(now) {
+                    const t = (now - start) / 500;
+                    if (t < 2) {
+                        character.rotation.z = Math.sin(t * 12) * 0.2;
+                        character.position.y = Math.abs(Math.sin(t * 16)) * 0.08;
+                        requestAnimationFrame(danceFrame);
+                    } else { character.rotation.z = 0; character.position.y = 0; }
+                }
+                requestAnimationFrame(danceFrame);
+                showLocalBubble("💃 舞蹈中 💃", 1500);
+            } else if (action === 'bow') {
+                character.rotation.x = -0.6;
+                setTimeout(() => character.rotation.x = 0, 800);
+                showLocalBubble("🙇 鞠躬 🙇", 1000);
+            } else if (action === 'wave') {
+                showLocalBubble("👋 挥手问候 👋", 1000);
+            }
+        }
+        
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition = null;
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.lang = 'zh-CN';
+            recognition.onresult = (e) => { document.getElementById('text-input').value = e.results[0][0].transcript; sendChat(e.results[0][0].transcript); };
+        }
+        
+        document.getElementById('send-text').onclick = () => { const inp = document.getElementById('text-input'); if (inp.value.trim()) sendChat(inp.value); inp.value = ''; };
+        document.getElementById('text-input').onkeypress = (e) => { if (e.key === 'Enter') document.getElementById('send-text').click(); };
+        document.getElementById('voice-btn').onclick = () => recognition?.start();
+        document.getElementById('set-nickname').onclick = () => { const inp = document.getElementById('nickname-input'); if (inp.value.trim()) setNickname(inp.value); inp.value = ''; };
+        
+        document.querySelectorAll('.emote-btn').forEach(btn => {
+            btn.onclick = () => { const emoji = btn.dataset.emote; sendChat(`[表情] ${emoji}`, emoji); showLocalBubble(emoji, 1000); setExpression(emoji === '😊' ? 'smile' : emoji === '😂' ? 'laugh' : 'neutral'); setTimeout(() => setExpression('neutral'), 1000); };
+        });
+        
+        document.querySelectorAll('.special-action').forEach(btn => {
+            btn.onclick = () => { const action = btn.dataset.action; sendAction(action); performLocalAction(action); };
+        });
+        
+        const capeMat = cape.material;
+        document.getElementById('outfit-cape').onclick = () => { capeMat.color.setHex(0xb77e55); showLocalBubble("✨ 蝴蝶斗篷 ✨"); };
+        document.getElementById('outfit-crown').onclick = () => { showLocalBubble("👑 王冠闪耀 👑"); };
+        document.getElementById('outfit-default').onclick = () => { capeMat.color.setHex(0xd9a066); showLocalBubble("🌟 初始光芒 🌟"); };
+        
+        const audio = new Audio();
+        audio.loop = true;
+        document.getElementById('play-music').onclick = () => { audio.src = document.getElementById('music-select').value; audio.play(); };
+        document.getElementById('pause-music').onclick = () => audio.pause();
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+            labelRenderer.render(scene, camera);
+        }
+        animate();
+        
+        loadHistory();
+        connectWebSocket();
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        setTimeout(() => addMessage('欢迎来到光遇之境！与其他光之子一起聊天吧~', null, true), 500);
+    </script>
+</body>
+</html>
